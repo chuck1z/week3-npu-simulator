@@ -4,117 +4,161 @@ import json
 TEMPLATE_PLUS = [[0,1,0],[1,1,1],[0,1,0]]
 TEMPLATE_X = [[1,0,1],[0,1,0],[1,0,1]]
 
-def load_patterns():
-    try:
-        with open("data.json", "r") as file:
-            patterns = json.load(file)["patterns"]
-    except FileNotFoundError:
-        print("data.json not found.")
-        return []
+def parse_row(text):
+    values = text.split()
+    if len(values) != 3:
+        raise ValueError("Enter exactly 3 numbers")
+    if any(value not in ("0", "1") for value in values):
+        raise ValueError("Enter only 0 or 1")
+    return [int(value) for value in values]
 
+def input_grid():
+    grid = []
+    while len(grid) < 3:
+        try:
+            grid.append(parse_row(input(f"Row {len(grid) + 1}: ")))
+        except ValueError as error:
+            print(f" Invalid input: {error}. Please try again.")
+    return grid
+
+def validate_grid(grid):
+    if not isinstance(grid, list) or len(grid) != 3 or any(not isinstance(row, list) or len(row) != 3 for row in grid):
+        raise ValueError("Not a 3x3 array")
+    for row in grid:
+        for value in row:
+            if type(value) is not int or value not in (0, 1):
+                raise ValueError("Values must be 0 or 1")
+
+def load_patterns(path):
+    with open(path, "r", encoding="utf-8") as file:
+        patterns = json.load(file)["patterns"]
+    if not isinstance(patterns, list):
+        raise ValueError("patterns is not a list")
     return patterns
 
-def save_json_file(file_path, data):
-    with open(file_path, 'w') as file:
-        json.dump(data, file)
+def save_json(path, data):
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(data, file, indent=2, ensure_ascii=False)
 
 def mac_score(grid, template):
     score = 0
-    if len(grid) != 3:
-        print("Error: Grid must be 3x3.")
-        print("Grid provided:", grid)
-        return None
-    if len(template) != 3:
-        print("Error: Template must be 3x3.")
-        print("Template provided:", template)
-        return None
     for i in range(3):
         for j in range(3):
             score += grid[i][j] * template[i][j]
     return score
 
+def classify(grid):
+    score_x = mac_score(grid, TEMPLATE_X)
+    score_p = mac_score(grid, TEMPLATE_PLUS)
+
+    if score_p > score_x:
+        label = "+"
+    elif score_x > score_p:
+        label = "X"
+    else:
+        label = "UNKNOWN"
+    return label, {"X": score_x, "+": score_p}
+
 def menu():
     print("=== Mini NPU Simulator ===")
+    print()
     print("[Select Mode]")
     print("1. User input (3x3)")
     print("2. Analyze data.json")
     print("0. Exit")
+    return input("Select: ").strip()
 
-    choice = input("Enter your choice: ")
-    if choice == "0":
-        print("Exiting...")
-        exit()
-    return choice
+def mode_user_input():
+    print()
+    print("Enter the 3x3 array, 3 values per row (0 or 1, separated by spaces)")
+    grid = input_grid()
 
-menu_choice = menu()
-if menu_choice == "1":
-    print("first row")
-    row1 = input()
-    print("second row")
-    row2 = input()
-    print("third row")
-    row3 = input()
+    label, scores = classify(grid)
+    print()
+    print(f"[MAC score] X={scores['X']}, +={scores['+']}")
+    print(f"[Result] {label}")
 
-    input_grid = [
-        [int(x) for x in row1.split()],
-        [int(x) for x in row2.split()],
-        [int(x) for x in row3.split()]
-    ]
+    save = input("Save to data.json? (y/n): ").strip().lower()
+    if save != "y":
+        return
 
-    score_p = mac_score(input_grid, TEMPLATE_PLUS)
-    score_x = mac_score(input_grid, TEMPLATE_X)
+    name = ""
+    while name == "":
+        name = input("Name to save (id): ").strip()
 
-    if score_p is None or score_x is None:
-        print("Invalid input grid. Please enter a 3x3 array")
-    elif score_p > score_x:
-        print("+")
-    elif score_x > score_p:
-        print("x")
-    else:
-        print("unknown pattern")
+    try:
+        patterns = load_patterns("data.json")
+    except FileNotFoundError:
+        patterns = []
+    except (ValueError, KeyError, TypeError):
+        print("data.json format is invalid. Not saved.")
+        return
 
-    print("Save to data.json? (y/n): ")
-    save = input().strip().lower()
+    patterns.append({
+        "id": name,
+        "grid": grid
+    })
 
-    if save == "y":
-        print("Name to save: ")
-        name = input()
+    save_json("data.json", {"patterns": patterns})
+    print(f"Saved to data.json. ({len(patterns)} total)")
 
-        patterns = load_patterns()
-        patterns.append({
-            "id": name,
-            "grid": input_grid
-        })
+def mode_analyze():
+    try:
+        patterns = load_patterns("data.json")
+    except FileNotFoundError:
+        print("data.json not found.")
+        return
+    except (ValueError, KeyError, TypeError):
+        print("data.json format is invalid.")
+        return
 
-        save_json_file("data.json", {"patterns": patterns})
-        print(f"Saved to data.json. ({len(patterns)} total)")
-
-if menu_choice == "2":
+    print()
+    print(f"[Analyze data.json] {len(patterns)} arrays")
     results = []
-    for pattern in load_patterns():
-        grid = pattern["grid"]
-        score_p = mac_score(grid, TEMPLATE_PLUS)
-        score_x = mac_score(grid, TEMPLATE_X)
+    for pattern in patterns:
+        if not isinstance(pattern, dict):
+            pattern = {}
+        pattern_id = pattern.get("id", "?")
 
-        if score_p is None or score_x is None:
-            print(f"Pattern {pattern['id']} is INVALID")
+        try:
+            validate_grid(pattern.get("grid"))
+        except ValueError as error:
+            print(f"{pattern_id}: INVALID ({error})")
             results.append({
-                "id": pattern["id"],
+                "id": pattern_id,
                 "label": "INVALID",
-                "error": "Not a 3x3 array"
+                "error": str(error)
             })
             continue
-        if score_p > score_x:
-            label = "+"
-        elif score_x > score_p:
-            label = "x"
-        else:
-            label = "unknown"
 
+        label, scores = classify(pattern["grid"])
+        print(f"{pattern_id}: {label} (X={scores['X']}, +={scores['+']})")
         results.append({
-            "id": pattern["id"],
+            "id": pattern_id,
             "label": label,
-            "scores": {"X": score_x, "+": score_p}
+            "scores": scores
         })
 
-    save_json_file("result.json", {"results": results})
+    save_json("result.json", {"results": results})
+    print("Results saved to result.json.")
+
+def main():
+    while True:
+        menu_choice = menu()
+        if menu_choice == "1":
+            mode_user_input()
+        elif menu_choice == "2":
+            mode_analyze()
+        elif menu_choice == "0":
+            print("Exiting the program.")
+            break
+        else:
+            print("Please choose 0, 1, or 2.")
+        print()
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        print()
+        print("Exiting the program.")
