@@ -1,2 +1,13 @@
 Mission3_MAC_Pattern_Simulator_EN.md
 playground.ipynb
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Secrets
+.env
+
+# macOS
+.DS_Store
